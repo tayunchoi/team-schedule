@@ -8,6 +8,10 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f3f5f1" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161a19" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="플래너">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
@@ -198,7 +202,7 @@ details.grp summary span{font-size:14px;color:var(--muted)}
 .subline .btn{height:38px}
 .lktext{margin:0;font-size:14px;line-height:1.6;color:var(--muted)}
 .lkmsg{font-size:13px;color:var(--accent)}
-#lkUrl{font-size:13px}
+#lkUrl,#lkIn{font-size:13px}
 </style>
 <div id="scrim" class="scrim" hidden>
   <form id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="shH" novalidate>
@@ -238,6 +242,8 @@ details.grp summary span{font-size:14px;color:var(--muted)}
     <h2 id="lkH">다른 기기에서 열기</h2>
     <p class="lktext">아래 주소가 이 플래너의 열쇠예요. 폰이나 다른 컴퓨터에서 이 주소를 열면 같은 플래너가 보여요. 주소를 아는 사람은 누구나 볼 수 있으니 남에게는 보내지 마세요. 즐겨찾기에 넣어 두면 다시 찾기 쉬워요.</p>
     <div class="fld"><label for="lkUrl">내 플래너 주소</label><input id="lkUrl" readonly></div>
+    <div class="fld"><label for="lkIn">이 화면이 비어 있다면: 원래 쓰던 플래너 주소 붙여넣기</label>
+      <div class="subline"><input id="lkIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…#k=…"><button id="lkGo" class="btn" type="button">연결</button></div></div>
     <div class="acts">
       <span id="lkMsg" class="lkmsg" role="status"></span>
       <span class="sp"></span>
@@ -682,6 +688,13 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")$("scrim2").hidden=t
 $("lkCopy").addEventListener("click",async()=>{
   try{await navigator.clipboard.writeText($("lkUrl").value);$("lkMsg").textContent="복사했어요."}
   catch(_){$("lkUrl").focus();$("lkUrl").select();$("lkMsg").textContent="주소를 길게 눌러 복사해 주세요."}
+});
+
+$("lkGo").addEventListener("click",()=>{
+  const v=$("lkIn").value.trim(),m=/#k=([A-Za-z0-9_-]{32,128})/.exec(v),k=m?m[1]:(KEY_RE.test(v)?v:"");
+  if(!k){$("lkMsg").textContent="주소에서 #k= 뒤의 열쇠를 찾지 못했어요.";return}
+  if(k===key){$("lkMsg").textContent="이미 이 플래너예요.";return}
+  location.hash="#k="+k;
 });
 
 readKey();
