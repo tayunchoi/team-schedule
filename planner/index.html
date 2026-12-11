@@ -62,7 +62,10 @@ button,input{font:inherit;color:inherit}
 </header>
 
 <style>
-.week{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.week{display:grid;grid-template-columns:26px repeat(7,1fr) 26px;gap:6px}
+.wnav{border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;color:var(--muted);font-size:18px;line-height:1;padding:0}
+.wnav:hover{background:var(--soft);color:var(--ink)}
+.day.past .dn,.day.past .dw{color:var(--muted)}
 .day{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px 6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;min-width:0}
 .day:hover{background:var(--soft)}
 .day .dw{font-size:12px;color:var(--muted)}
@@ -259,7 +262,7 @@ details.grp summary span{font-size:14px;color:var(--muted)}
 "use strict";
 const $=id=>document.getElementById(id);
 const DOW=["일","월","화","수","목","금","토"];
-let tasks=[],loaded=false,store=null,addDate="",editId=null,clearArmed=false,clearTimer=null,moving=false,dragging=false,dragLock=false,sorts=[];
+let tasks=[],loaded=false,store=null,viewDate="",weekShift=0,lastDay="",addDate="",editId=null,clearArmed=false,clearTimer=null,moving=false,dragging=false,dragLock=false,sorts=[];
 const pending=new Set();
 
 const pad=n=>String(n).padStart(2,"0");
@@ -360,9 +363,17 @@ function render(){
 
   reindex();
   const top=tops(),live=top.filter(t=>!archived(t));
-  const late=live.filter(t=>t.date&&t.date<t0);
+  if(lastDay&&lastDay!==t0){
+    /* the day rolled over while the page stayed open: follow it */
+    if(addDate===lastDay){addDate=t0;$("aDate").value=t0}
+    if(viewDate===t0)viewDate="";
+    syncSeg();
+  }
+  lastDay=t0;
+  const view=viewDate||t0;
   const today=live.filter(t=>t.date===t0);
-  const next=live.filter(t=>t.date>t0);
+  const shown=(view<t0?top:live).filter(t=>t.date===view);
+  const next=live.filter(t=>t.date>t0&&t.date!==view);
   const someday=live.filter(t=>!t.date);
   const arch=top.filter(archived).sort((a,b)=>b.doneAt-a.doneAt);
 
@@ -371,24 +382,26 @@ function render(){
   $("progBar").style.width=today.length?Math.round(doneN/today.length*100)+"%":"0%";
 
   const week=$("week");week.replaceChildren();
+  const nav=(label,text,step)=>{
+    const b=el("button","wnav",text);b.type="button";b.setAttribute("aria-label",label);
+    b.addEventListener("click",()=>{weekShift+=step;render()});return b;
+  };
+  week.append(nav("이전 7일","‹",-7));
   for(let i=0;i<7;i++){
-    const d=addDays(now,i),s=ymd(d),n=top.filter(t=>t.date===s&&!t.done).length;
-    const b=el("button","day"+(i===0?" is-today":"")+(n?" has":""));b.type="button";
-    b.setAttribute("aria-pressed",String(addDate===s));
-    b.setAttribute("aria-label",dayLabel(s)+", 남은 일 "+n+"개. 이 날짜로 추가하기");
-    b.append(el("span","dw",i===0?"오늘":DOW[d.getDay()]),el("span","dn",String(d.getDate())),el("span","dc",n?n+"개":""));
-    b.addEventListener("click",()=>{setAddDate(s);$("aTitle").focus()});
+    const d=addDays(now,weekShift+i),s=ymd(d),n=top.filter(t=>t.date===s&&!t.done).length;
+    const b=el("button","day"+(s===t0?" is-today":"")+(n?" has":"")+(s<t0?" past":""));b.type="button";
+    b.setAttribute("aria-pressed",String(view===s));
+    b.setAttribute("aria-label",dayLabel(s)+", 남은 일 "+n+"개. 이 날짜의 할 일 보기");
+    b.append(el("span","dw",s===t0?"오늘":DOW[d.getDay()]),el("span","dn",String(d.getDate())),el("span","dc",n?n+"개":""));
+    b.addEventListener("click",()=>pickDay(s));
     week.append(b);
   }
+  week.append(nav("다음 7일","›",7));
 
   const c1=$("colToday");c1.replaceChildren();
-  if(late.length){
-    const g=group("지난 일",late.filter(t=>!t.done).length+"개","late");
-    g.append(listOf(late,{showDate:true,sort:true}));c1.append(g);
-  }
-  const gt=group("오늘",today.length?(today.length-doneN)+"개 남음":"");
-  if(!today.length)gt.append(el("p","empty",loaded?"오늘은 비어 있어요. 위 칸에 할 일을 적어 보세요.":"불러오는 중…"));
-  gt.append(listOf(today,{sort:true,date:t0}));
+  const gt=group(dayLabel(view),shown.length?shown.filter(t=>!t.done).length+"개 남음":"");
+  if(!shown.length)gt.append(el("p","empty",!loaded?"불러오는 중…":view===t0?"오늘은 비어 있어요. 위 칸에 할 일을 적어 보세요.":"이 날짜에는 할 일이 없어요."));
+  gt.append(listOf(shown,{sort:true,date:view}));
   c1.append(gt);
 
   const c2=$("colNext");c2.replaceChildren();
@@ -497,18 +510,29 @@ async function clearArchive(arch){
   render();
 }
 
-function setAddDate(s){
-  addDate=s;$("aDate").value=s;
-  const which=s===todayStr()?"today":s===tomorrowStr()?"tomorrow":s===""?"none":"";
+function syncSeg(){
+  const which=addDate===todayStr()?"today":addDate===tomorrowStr()?"tomorrow":addDate===""?"none":"";
   for(const b of document.querySelectorAll(".seg button"))b.setAttribute("aria-pressed",String(b.dataset.when===which));
-  for(const b of document.querySelectorAll(".day"))b.setAttribute("aria-pressed","false");
-  render();
+}
+/* Picking a day shows that day's list and makes it the day new items are added to. */
+function pickDay(s,reveal){
+  const t0=todayStr();
+  viewDate=s===t0?"":s;addDate=s;$("aDate").value=s;
+  if(reveal){
+    const diff=Math.round((parseYmd(s)-parseYmd(t0))/86400000);
+    weekShift=Math.floor(diff/7)*7;
+  }
+  syncSeg();render();
 }
 for(const b of document.querySelectorAll(".seg button"))b.addEventListener("click",()=>{
-  setAddDate(b.dataset.when==="today"?todayStr():b.dataset.when==="tomorrow"?tomorrowStr():"");
+  if(b.dataset.when==="none"){addDate="";$("aDate").value="";syncSeg();}
+  else pickDay(b.dataset.when==="today"?todayStr():tomorrowStr(),true);
   $("aTitle").focus();
 });
-$("aDate").addEventListener("change",()=>setAddDate(isDate($("aDate").value)?$("aDate").value:""));
+$("aDate").addEventListener("change",()=>{
+  if(isDate($("aDate").value))pickDay($("aDate").value,true);
+  else{addDate="";syncSeg()}
+});
 
 $("add").addEventListener("submit",async ev=>{
   ev.preventDefault();
@@ -525,7 +549,7 @@ $("add").addEventListener("submit",async ev=>{
   finally{$("aSubmit").disabled=false;$("aTitle").focus()}
 });
 
-function bucketOf(t,t0){return t.date?(t.date<t0?"late":t.date):"none"}
+function bucketOf(t){return t.date||"none"}
 function siblingsOf(t){
   reindex();
   if(isChild(t))return kidsOf(t.parent).filter(x=>x.done===t.done);
