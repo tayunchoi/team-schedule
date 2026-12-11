@@ -607,10 +607,10 @@ $("eDel").addEventListener("click",async()=>{
 
 /* Storage: a Supabase database reached only through four functions, each of which needs this planner's key.
    The key is the #k=… part of the address; it never leaves the browser except inside those calls. */
-const API="https://pdxzkvuogktrtcyrvbde.supabase.co/rest/v1/rpc/";
-const PUB="sb_publishable_lVwXSpcMYWrrVleRdlX7kw_UREeZmgO";
+const API="https://bemwgaslryotylpudlve.supabase.co/rest/v1/rpc/";
+const PUB="sb_publishable_RT_Jr3kYoe7-XrDK2sAnJQ_DRwZC1Qe";
 const KEY_LS="planner-key-v1",CACHE_LS="planner-cache-v1",KEY_RE=/^[A-Za-z0-9_-]{32,128}$/;
-let key="",raw=new Map(),inflight=0,mutSeq=0,loadingNow=false;
+let key="",raw=new Map(),inflight=0,mutSeq=0,loadingNow=false,migrating=false;
 
 function readKey(){
   const m=/^#k=([A-Za-z0-9_-]{32,128})$/.exec(location.hash);
@@ -649,7 +649,7 @@ function apply(save){
 }
 const SYNCED="저장됨";
 async function load(){
-  if(loadingNow||inflight)return;
+  if(loadingNow||inflight||migrating)return;
   loadingNow=true;const seq=mutSeq;
   try{
     const rows=await rpc("planner_list");
@@ -678,6 +678,27 @@ store={
   remove(id){raw.delete(id);apply(true);return send("planner_del",{p_ids:[id]})}
 };
 
+/* One-time move to the new database: what this device still holds goes up before its first load.
+   SEED is the set of tasks already copied over by hand; one this device no longer holds was deleted here, so it goes. */
+const MOVED_LS="planner-moved-2";
+const SEED=["3n23nmfo5sz3ipajqi7t","3raxaee03sm35w2xq1so","c93brx3fpe7azo885glf","dempve3rjr3jh3lm2i5p","hxns31j5liud5vzuxpn5","jaq2a2a5liw5v7kl9kfq","tyz9nb55m1fyrpmrgb08","yepttf3brfhpdxwxj3cc","936h1awn7m2jwpg6szhi"];
+async function migrateOnce(rows){
+  let moved="";
+  try{moved=localStorage.getItem(MOVED_LS)||""}catch(_){}
+  if(moved===key)return;
+  if(rows.length){
+    migrating=true;setSync("새 저장소로 옮기는 중…");
+    try{
+      for(const [id,d] of rows){
+        if(typeof id==="string"&&id.length>=8&&id.length<=64&&d&&typeof d==="object")await rpc("planner_put",{p_id:id,p_data:d});
+      }
+      const have=new Set(rows.map(r=>r[0])),gone=SEED.filter(id=>!have.has(id));
+      if(gone.length)await rpc("planner_del",{p_ids:gone});
+    }finally{migrating=false}
+  }
+  try{localStorage.setItem(MOVED_LS,key)}catch(_){}
+}
+
 $("linkBtn").addEventListener("click",()=>{
   $("lkUrl").value=location.origin+location.pathname+"#k="+key;$("lkMsg").textContent="";
   $("scrim2").hidden=false;$("lkCopy").focus();
@@ -703,8 +724,9 @@ try{
   if(c&&c.k===key&&Array.isArray(c.rows)){raw=new Map(c.rows);loaded=true}
 }catch(_){}
 addDate=todayStr();$("aDate").value=addDate;
+const heldRows=Array.from(raw);
 apply(false);
-load();
+migrateOnce(heldRows).catch(()=>{}).then(load);
 setInterval(()=>{if(!document.hidden&&!dragging)load()},20000);
 setInterval(render,5*60*1000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
