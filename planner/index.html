@@ -16,7 +16,7 @@
 <link rel="icon" type="image/png" href="icon-180.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-:root{ /* layout: date + progress on top, a 7-day strip, one add bar, then three columns (today / upcoming / someday) that stack on a phone. look: soft gray-green page, lighter cards per group, one sans face, a single muted green accent */
+:root{ /* layout: date + progress on top, a 7-day strip, one add bar, then three columns (picked day / upcoming / memo) that stack on a phone. look: soft gray-green page, lighter cards per group, one sans face, a single muted green accent */
   --bg:#f3f5f1; --surface:#fbfcfa; --ink:#262c2b; --muted:#768380; --line:#e1e6e0; --soft:#e7eeea;
   --accent:#3d6b63; --on-accent:#f6faf8; --star:#a9812f; --star-bg:#f3ead4; --late:#a85d52; --late-bg:#f4e3df;
   --body:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Segoe UI","Apple SD Gothic Neo","Malgun Gothic",Helvetica,Arial,sans-serif; color-scheme:light}
@@ -110,7 +110,6 @@ button,input{font:inherit;color:inherit}
     <div class="seg" role="group" aria-label="날짜 빠른 선택">
       <button type="button" data-when="today" aria-pressed="true">오늘</button>
       <button type="button" data-when="tomorrow" aria-pressed="false">내일</button>
-      <button type="button" data-when="none" aria-pressed="false">날짜 없음</button>
     </div>
     <label class="pick" for="aDate">날짜<input id="aDate" type="date"></label>
     <label class="pick" for="aTime">시간<input id="aTime" type="time"></label>
@@ -120,7 +119,14 @@ button,input{font:inherit;color:inherit}
 </form>
 
 <style>
-.cols{display:grid;grid-template-columns:1.15fr 1fr .9fr;gap:20px;align-items:start}
+.cols{display:grid;grid-template-columns:1fr .95fr 1.15fr;gap:20px;align-items:start}
+.memo{padding-bottom:12px}
+.memo:focus-within{border-color:var(--accent)}
+#memo{display:block;width:100%;min-height:480px;border:0;outline:none;background:transparent;color:var(--ink);font:inherit;font-size:16px;line-height:1.75;padding:8px 6px 4px;resize:none;overflow:hidden;overflow-wrap:anywhere}
+#memo::placeholder{color:var(--muted)}
+#memoState.bad{color:var(--late)}
+@media (max-width:900px){#memo{min-height:340px}}
+.btn[hidden]{display:none}
 .col{display:flex;flex-direction:column;gap:20px;min-width:0}
 @media (max-width:900px){.cols{grid-template-columns:1fr}}
 .grp{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 14px 8px}
@@ -178,7 +184,12 @@ details.grp summary span{font-size:14px;color:var(--muted)}
 <main class="cols">
   <div class="col" id="colToday"></div>
   <div class="col" id="colNext"></div>
-  <div class="col" id="colLater"></div>
+  <div class="col" id="colLater">
+    <section class="grp memo">
+      <div class="grp-h"><h2>메모</h2><span id="memoState" role="status"></span></div>
+      <textarea id="memo" maxlength="100000" spellcheck="false" aria-label="메모" placeholder="자유롭게 적어 두세요. 적는 대로 자동으로 저장돼요."></textarea>
+    </section>
+  </div>
 </main>
 
 <style>
@@ -219,7 +230,7 @@ details.grp summary span{font-size:14px;color:var(--muted)}
     <div class="quick">
       <button class="btn" type="button" data-set="today">오늘로</button>
       <button class="btn" type="button" data-set="tomorrow">내일로</button>
-      <button class="btn" type="button" data-set="none">날짜 없음</button>
+      <button id="eNone" class="btn" type="button" data-set="none">날짜 없음</button>
       <label class="flag" for="eImp"><input id="eImp" type="checkbox">중요</label>
     </div>
     <div class="ord">
@@ -362,7 +373,7 @@ function render(){
   $("hDate").textContent=(now.getMonth()+1)+"월 "+now.getDate()+"일";
 
   reindex();
-  const top=tops(),live=top.filter(t=>!archived(t));
+  const top=tops();
   if(lastDay&&lastDay!==t0){
     /* the day rolled over while the page stayed open: follow it */
     if(addDate===lastDay){addDate=t0;$("aDate").value=t0}
@@ -371,11 +382,10 @@ function render(){
   }
   lastDay=t0;
   const view=viewDate||t0;
-  const today=live.filter(t=>t.date===t0);
-  const shown=(view<t0?top:live).filter(t=>t.date===view);
-  const next=live.filter(t=>t.date>t0&&t.date!==view);
-  const someday=live.filter(t=>!t.date);
-  const arch=top.filter(archived).sort((a,b)=>b.doneAt-a.doneAt);
+  const today=top.filter(t=>t.date===t0);
+  /* an undated top-level item has no list of its own any more: it shows under today */
+  const shown=top.filter(t=>t.date===view||(view===t0&&!t.date));
+  const next=top.filter(t=>t.date>t0&&t.date!==view);
 
   const doneN=today.filter(t=>t.done).length;
   $("progText").textContent=!loaded?"불러오는 중…":today.length?"오늘 "+today.length+"개 중 "+doneN+"개 완료":"오늘 할 일이 아직 없어요";
@@ -413,22 +423,6 @@ function render(){
   }else gn.append(el("p","empty","내일 이후로 잡힌 일이 없어요."));
   c2.append(gn);
 
-  const c3=$("colLater");c3.replaceChildren();
-  const gs=group("날짜 없음",someday.length?someday.filter(t=>!t.done).length+"개":"");
-  if(!someday.length)gs.append(el("p","empty","언젠가 할 일은 날짜 없이 적어 두세요."));
-  gs.append(listOf(someday,{sort:true,date:""}));
-  c3.append(gs);
-  if(arch.length){
-    const d=el("details","grp"),sm=el("summary");
-    sm.append(el("h2",null,"완료한 일"),el("span",null,arch.length+"개 · 눌러서 보기"));
-    d.append(sm,listOf(arch.slice(0,30).map(t=>Object.assign({},t,{important:false})),{showDate:true,flat:true,keep:true}));
-    if(arch.length>30)d.append(el("p","empty","이전 "+(arch.length-30)+"개는 줄여서 숨겼어요."));
-    const cl=el("button","btn clear",clearArmed?"한 번 더 누르면 "+arch.length+"개를 지워요":"완료한 일 모두 지우기");
-    cl.type="button";cl.addEventListener("click",()=>clearArchive(arch));
-    d.append(cl);d.open=clearArmed||window.__archOpen===true;
-    d.addEventListener("toggle",()=>{window.__archOpen=d.open});
-    c3.append(d);
-  }
   refreshSheet();
   bindSort();
 }
@@ -525,13 +519,12 @@ function pickDay(s,reveal){
   syncSeg();render();
 }
 for(const b of document.querySelectorAll(".seg button"))b.addEventListener("click",()=>{
-  if(b.dataset.when==="none"){addDate="";$("aDate").value="";syncSeg();}
-  else pickDay(b.dataset.when==="today"?todayStr():tomorrowStr(),true);
+  pickDay(b.dataset.when==="today"?todayStr():tomorrowStr(),true);
   $("aTitle").focus();
 });
 $("aDate").addEventListener("change",()=>{
   if(isDate($("aDate").value))pickDay($("aDate").value,true);
-  else{addDate="";syncSeg()}
+  else pickDay(viewDate||todayStr());
 });
 
 $("add").addEventListener("submit",async ev=>{
@@ -543,7 +536,7 @@ $("add").addEventListener("submit",async ev=>{
   $("aSubmit").disabled=true;
   try{
     const now=Date.now();
-    await store.add({title,date:addDate,time,important:$("aImp").checked,done:false,doneAt:0,createdAt:now,order:now,parent:""});
+    await store.add({title,date:addDate||todayStr(),time,important:$("aImp").checked,done:false,doneAt:0,createdAt:now,order:now,parent:""});
     $("aTitle").value="";$("aTime").value="";$("aImp").checked=false;say("");
   }catch(_){fail()}
   finally{$("aSubmit").disabled=false;$("aTitle").focus()}
@@ -554,7 +547,7 @@ function siblingsOf(t){
   reindex();
   if(isChild(t))return kidsOf(t.parent).filter(x=>x.done===t.done);
   const t0=todayStr(),k=bucketOf(t,t0);
-  return tops().filter(x=>!archived(x)&&bucketOf(x,t0)===k&&x.done===t.done).sort(order);
+  return tops().filter(x=>bucketOf(x,t0)===k&&x.done===t.done).sort(order);
 }
 function refreshSheet(){
   if(!editId)return;
@@ -562,7 +555,7 @@ function refreshSheet(){
   const sib=siblingsOf(t),i=sib.findIndex(x=>x.id===t.id),child=isChild(t);
   $("eUp").disabled=moving||i<=0;
   $("eDown").disabled=moving||i<0||i>=sib.length-1;
-  $("eSubBox").hidden=child;
+  $("eSubBox").hidden=child;$("eNone").hidden=!child;
   const p=child?byId.get(t.parent):null;
   $("eParent").hidden=!p;$("eParent").textContent=p?"상위 항목: "+p.title:"";
   const n=child?0:kidsOf(t.id).length;
@@ -617,7 +610,10 @@ $("sheet").addEventListener("submit",async ev=>{
   const id=editId,title=$("eTitle").value.trim().slice(0,120);
   if(!id||!store)return;
   if(!title){$("eTitle").focus();return}
-  const patch={title,date:isDate($("eDate").value)?$("eDate").value:"",time:isTime($("eTime").value)?$("eTime").value:"",important:$("eImp").checked};
+  const cur=tasks.find(x=>x.id===id);
+  let date=isDate($("eDate").value)?$("eDate").value:"";
+  if(!date&&cur&&!isChild(cur))date=cur.date||todayStr();
+  const patch={title,date,time:isTime($("eTime").value)?$("eTime").value:"",important:$("eImp").checked};
   closeSheet();
   try{await store.update(id,patch);say("")}catch(_){fail()}
 });
@@ -656,8 +652,8 @@ function newId(){
   const a=new Uint8Array(16);crypto.getRandomValues(a);
   return Array.from(a,b=>b.toString(16).padStart(2,"0")).join("");
 }
-async function rpc(fn,args){
-  const r=await fetch(API+fn,{method:"POST",
+async function rpc(fn,args,keepalive){
+  const r=await fetch(API+fn,{method:"POST",keepalive:keepalive===true,
     headers:{apikey:PUB,Authorization:"Bearer "+PUB,"Content-Type":"application/json"},
     body:JSON.stringify(Object.assign({p_key:key},args||{}))});
   if(!r.ok)throw new Error(fn+" "+r.status);
@@ -742,7 +738,49 @@ $("lkGo").addEventListener("click",()=>{
   location.hash="#k="+k;
 });
 
+/* Memo: one free text per planner. It saves itself a moment after typing stops; the last save wins. */
+const MEMO_LS="planner-memo-v1",memo=$("memo");
+let memoDirty=false,memoTimer=null,memoSaving=false;
+function memoState(text,bad){const e=$("memoState");e.textContent=text;e.className=bad?"bad":""}
+function growMemo(){memo.style.height="auto";memo.style.height=(memo.scrollHeight+2)+"px"}
+function keepMemo(){try{localStorage.setItem(MEMO_LS,JSON.stringify({k:key,body:memo.value,dirty:memoDirty}))}catch(_){}}
+async function loadMemo(){
+  if(migrating)return;
+  try{
+    const rows=await rpc("planner_note_get");
+    const body=Array.isArray(rows)&&rows[0]?String(rows[0].body??""):"";
+    /* never replace text that is being typed or is still waiting to be saved */
+    if(!memoDirty&&!memoSaving&&document.activeElement!==memo&&memo.value!==body){memo.value=body;growMemo();keepMemo()}
+    if(!memoDirty)memoState(memo.value?"저장됨":"");
+  }catch(_){if(memoDirty)memoState("저장하지 못했어요. 다시 시도하는 중…",true)}
+}
+async function saveMemo(leaving){
+  if(memoSaving||!memoDirty)return;
+  const body=memo.value;memoSaving=true;
+  try{
+    await rpc("planner_note_put",{p_body:body},leaving===true&&body.length<15000);
+    if(memo.value===body){memoDirty=false;memoState("저장됨")}
+  }catch(_){memoState("저장하지 못했어요. 다시 시도하는 중…",true)}
+  finally{
+    memoSaving=false;keepMemo();
+    if(memoDirty){clearTimeout(memoTimer);memoTimer=setTimeout(saveMemo,memo.value===body?5000:400)}
+  }
+}
+memo.addEventListener("input",()=>{
+  memoDirty=true;memoState("저장 중…");growMemo();keepMemo();
+  clearTimeout(memoTimer);memoTimer=setTimeout(saveMemo,900);
+});
+memo.addEventListener("blur",()=>{if(memoDirty){clearTimeout(memoTimer);saveMemo()}});
+window.addEventListener("pagehide",()=>{if(memoDirty){clearTimeout(memoTimer);saveMemo(true)}});
+window.addEventListener("resize",growMemo);
+
 readKey();
+try{
+  const m=JSON.parse(localStorage.getItem(MEMO_LS)||"null");
+  if(m&&m.k===key&&typeof m.body==="string"){memo.value=m.body.slice(0,100000);memoDirty=m.dirty===true}
+}catch(_){}
+growMemo();
+if(memoDirty)memoTimer=setTimeout(saveMemo,1500);
 try{
   const c=JSON.parse(localStorage.getItem(CACHE_LS)||"null");
   if(c&&c.k===key&&Array.isArray(c.rows)){raw=new Map(c.rows);loaded=true}
@@ -750,11 +788,11 @@ try{
 addDate=todayStr();$("aDate").value=addDate;
 const heldRows=Array.from(raw);
 apply(false);
-migrateOnce(heldRows).catch(()=>{}).then(load);
-setInterval(()=>{if(!document.hidden&&!dragging)load()},20000);
+migrateOnce(heldRows).catch(()=>{}).then(()=>{load();loadMemo()});
+setInterval(()=>{if(!document.hidden&&!dragging){load();loadMemo()}},20000);
 setInterval(render,5*60*1000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)load()});
-window.addEventListener("focus",()=>load());
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(memoDirty){clearTimeout(memoTimer);saveMemo(true)}}else{load();loadMemo()}});
+window.addEventListener("focus",()=>{load();loadMemo()});
 window.addEventListener("hashchange",()=>location.reload());
 })();
 </script>
